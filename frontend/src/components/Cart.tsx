@@ -25,10 +25,14 @@ const Cart: React.FC = () => {
     try {
       setLoading(true);
       setError(null);
+      console.log('Cart: Loading cart from API...');
       const items = await api.getCart();
+      console.log('Cart: Received items:', items);
       // Ensure items is always an array
       setCartItems(Array.isArray(items) ? items : []);
+      console.log('Cart: Set cart items, count:', Array.isArray(items) ? items.length : 0);
     } catch (err: any) {
+      console.error('Cart: Error loading cart:', err);
       setError(err.response?.data?.message || 'Failed to load cart');
       setCartItems([]); // Set empty array on error
     } finally {

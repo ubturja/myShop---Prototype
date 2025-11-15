@@ -8,16 +8,17 @@ import Checkout from './components/Checkout';
 import GroupBuyList from './components/GroupBuyList';
 import ChatAssistant from './components/ChatAssistant';
 import SpinWheel from './components/SpinWheel';
-import Login from './components/Login';
 import LoginCustomer from './pages/LoginCustomer';
 import LoginSeller from './pages/LoginSeller';
 import LoginAdmin from './pages/LoginAdmin';
 import RegisterCustomer from './pages/RegisterCustomer';
 import RegisterSeller from './pages/RegisterSeller';
 import SellerDashboard from './pages/SellerDashboard';
+import BecomeSeller from './pages/BecomeSeller';
 import AdminDashboard from './pages/AdminDashboard';
 import Profile from './pages/Profile';
 import Orders from './pages/Orders';
+import api from './services/api';
 
 function Navigation() {
   const [cartCount, setCartCount] = useState(0);
@@ -58,42 +59,73 @@ function Navigation() {
     // Close mobile menu when location changes
     setMobileMenuOpen(false);
     
-    // Check authentication status
-    const token = localStorage.getItem('auth_token');
-    const userData = localStorage.getItem('auth_user');
-    
-    console.log('Auth check - Token:', !!token, 'User data:', !!userData);
-    
-    if (token && userData) {
-      try {
-        const parsedUser = JSON.parse(userData);
-        console.log('Parsed user:', parsedUser);
-        setIsAuthenticated(true);
-        setUser(parsedUser);
-      } catch (error) {
-        console.error('Error parsing user data:', error);
+    // Function to check auth status
+    const checkAuthStatus = () => {
+      const token = localStorage.getItem('auth_token');
+      const userData = localStorage.getItem('auth_user');
+      
+      console.log('Auth check - Token:', !!token, 'User data:', !!userData);
+      console.log('Raw user data:', userData);
+      
+      if (token && userData) {
+        try {
+          const parsedUser = JSON.parse(userData);
+          console.log('Parsed user:', parsedUser);
+          setIsAuthenticated(true);
+          setUser(parsedUser);
+        } catch (error) {
+          console.error('Error parsing user data:', error);
+          setIsAuthenticated(false);
+          setUser(null);
+        }
+      } else {
         setIsAuthenticated(false);
         setUser(null);
       }
-    } else {
-      setIsAuthenticated(false);
-      setUser(null);
-    }
+    };
     
-    // Load cart count from localStorage
-    const cart = localStorage.getItem('cart');
-    if (cart) {
+    // Function to load cart count from API
+    const loadCartCount = async () => {
+      const token = localStorage.getItem('auth_token');
+      console.log('Loading cart count - Token exists:', !!token);
+      if (!token) {
+        setCartCount(0);
+        return;
+      }
+      
       try {
-        const items = JSON.parse(cart);
-        const totalItems = Array.isArray(items) 
-          ? items.reduce((sum: number, item: any) => sum + (item.quantity || 0), 0)
+        console.log('Fetching cart from API...');
+        const cartData = await api.getCart();
+        console.log('Cart data received:', cartData);
+        const totalItems = Array.isArray(cartData) 
+          ? cartData.reduce((sum: number, item: any) => sum + (item.quantity || 0), 0)
           : 0;
+        console.log('Total cart items:', totalItems);
         setCartCount(totalItems);
       } catch (error) {
-        console.error('Error parsing cart:', error);
+        console.error('Error loading cart count:', error);
         setCartCount(0);
       }
-    }
+    };
+    
+    // Check auth on mount and location change
+    checkAuthStatus();
+    
+    // Load cart count
+    loadCartCount();
+    
+    // Listen for storage events (from login or cart updates)
+    const handleStorageChange = () => {
+      console.log('Storage event detected, rechecking auth and cart');
+      checkAuthStatus();
+      loadCartCount();
+    };
+    
+    window.addEventListener('storage', handleStorageChange);
+    
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+    };
   }, [location]);
 
   const handleLogout = () => {
@@ -405,18 +437,18 @@ function App() {
             <Route path="/spin" element={<SpinWheel />} />
             <Route path="/chat" element={<ChatAssistant />} />
             
-            {/* Legacy login route */}
-            <Route path="/login" element={<Login />} />
-            
-            {/* New role-specific auth routes */}
+            {/* Auth routes - main login redirects to customer login */}
+            <Route path="/login" element={<LoginCustomer />} />
             <Route path="/login/customer" element={<LoginCustomer />} />
             <Route path="/login/seller" element={<LoginSeller />} />
             <Route path="/login/admin" element={<LoginAdmin />} />
+            <Route path="/register" element={<RegisterCustomer />} />
             <Route path="/register/customer" element={<RegisterCustomer />} />
             <Route path="/register/seller" element={<RegisterSeller />} />
             
             {/* Dashboard routes */}
             <Route path="/seller/dashboard" element={<SellerDashboard />} />
+            <Route path="/become-seller" element={<BecomeSeller />} />
             <Route path="/admin/dashboard" element={<AdminDashboard />} />
             
             {/* User Profile routes */}

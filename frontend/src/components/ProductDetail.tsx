@@ -47,10 +47,14 @@ const ProductDetail: React.FC = () => {
 
     try {
       setAddingToCart(true);
-      await api.addToCart(product.id, quantity);
+      console.log('Adding to cart - Product ID:', product.id, 'Quantity:', quantity);
+      const result = await api.addToCart(product.id, quantity);
+      console.log('Add to cart result:', result);
       successToast(`Added ${quantity} ${quantity > 1 ? 'items' : 'item'} to cart!`);
+      console.log('Dispatching storage event for cart update');
       window.dispatchEvent(new Event('storage')); // Update cart count in nav
     } catch (err: any) {
+      console.error('Add to cart error:', err);
       errorToast(err.response?.data?.message || 'Failed to add to cart');
     } finally {
       setAddingToCart(false);
@@ -102,11 +106,11 @@ const ProductDetail: React.FC = () => {
     <div className="max-w-7xl mx-auto px-4 py-8">
       {/* Breadcrumb */}
       <nav className="flex items-center space-x-2 text-sm text-gray-600 mb-6">
-        <Link to="/" className="hover:text-blue-600">Home</Link>
-        <span>›</span>
-        <Link to="/products" className="hover:text-blue-600">Products</Link>
-        <span>›</span>
-        <span className="text-gray-900 font-medium line-clamp-1">{product.title}</span>
+        <Link to="/" className="hover:text-blue-600" key="home">Home</Link>
+        <span key="sep1">›</span>
+        <Link to="/products" className="hover:text-blue-600" key="products">Products</Link>
+        <span key="sep2">›</span>
+        <span className="text-gray-900 font-medium line-clamp-1" key="current">{product.title}</span>
       </nav>
 
       {/* Product Details */}

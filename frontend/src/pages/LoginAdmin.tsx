@@ -16,7 +16,12 @@ export default function LoginAdmin() {
 
     try {
       await authService.login({ email, password, role: 'ADMIN' });
-      window.location.href = '/admin/dashboard';
+      
+      // Navigate to admin dashboard
+      navigate('/admin/dashboard');
+      
+      // Trigger storage event
+      window.dispatchEvent(new Event('storage'));
     } catch (err: any) {
       const message = err.response?.data?.message || err.message || 'Login failed';
       setError(message);

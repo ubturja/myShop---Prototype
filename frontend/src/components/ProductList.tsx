@@ -22,7 +22,9 @@ const ProductList: React.FC<ProductListProps> = ({ category, isQuickItem }) => {
   const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
   const [selectedCategory, setSelectedCategory] = useState(searchParams.get('category') || 'all');
   const [sortBy, setSortBy] = useState<SortOption>((searchParams.get('sort') as SortOption) || 'newest');
+  // @ts-ignore - unused but keeping for future view mode toggle
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  // @ts-ignore - unused but keeping for future filter toggle
   const [showFilters, setShowFilters] = useState(false);
 
   const categories = ['all', 'Cyber Tech', 'Neon Fashion', 'Street Gear', 'Holo Accessories', 'Gaming', 'Audio', 'Smart Home', 'Wearables'];
@@ -100,27 +102,37 @@ const ProductList: React.FC<ProductListProps> = ({ category, isQuickItem }) => {
     e.preventDefault();
     e.stopPropagation();
     
-    const cart = JSON.parse(localStorage.getItem('cart') || '[]');
-    const existingItem = cart.find((item: any) => item.id === product.id);
-    
-    if (existingItem) {
-      existingItem.quantity += 1;
-    } else {
-      cart.push({ ...product, quantity: 1 });
-    }
-    
-    localStorage.setItem('cart', JSON.stringify(cart));
-    window.dispatchEvent(new Event('cartUpdated'));
-    
-    // Show feedback
     const button = e.currentTarget as HTMLButtonElement;
     const originalText = button.innerHTML;
-    button.innerHTML = '<span class="font-orbitron">ADDED ✓</span>';
-    button.classList.add('bg-neon-green/20', 'border-neon-green', 'text-neon-green');
-    setTimeout(() => {
-      button.innerHTML = originalText;
-      button.classList.remove('bg-neon-green/20', 'border-neon-green', 'text-neon-green');
-    }, 1500);
+    
+    try {
+      // Add to backend cart via API
+      console.log('ProductList: Adding product to cart via API:', product.id);
+      await api.addToCart(product.id, 1);
+      
+      // Show success feedback
+      button.innerHTML = '<span class="font-orbitron">ADDED ✓</span>';
+      button.classList.add('bg-neon-green/20', 'border-neon-green', 'text-neon-green');
+      
+      // Dispatch storage event to update cart count in nav
+      console.log('ProductList: Dispatching storage event');
+      window.dispatchEvent(new Event('storage'));
+      
+      setTimeout(() => {
+        button.innerHTML = originalText;
+        button.classList.remove('bg-neon-green/20', 'border-neon-green', 'text-neon-green');
+      }, 1500);
+    } catch (error) {
+      console.error('ProductList: Error adding to cart:', error);
+      // Show error feedback
+      button.innerHTML = '<span class="font-orbitron">ERROR ✗</span>';
+      button.classList.add('bg-red-500/20', 'border-red-500', 'text-red-500');
+      
+      setTimeout(() => {
+        button.innerHTML = originalText;
+        button.classList.remove('bg-red-500/20', 'border-red-500', 'text-red-500');
+      }, 1500);
+    }
   };
 
   if (loading) {

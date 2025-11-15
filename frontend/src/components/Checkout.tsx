@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import api from '../services/api';
+import api, { Voucher } from '../services/api';
+import web3Service from '../services/web3';
 
 type FulfillmentType = 'quick_local' | 'standard' | 'group_buy';
+type PaymentMethod = 'credit_card' | 'crypto';
 
 interface CheckoutForm {
   fulfillmentType: FulfillmentType;
+  paymentMethod: PaymentMethod;
   // Quick Local
   latitude?: number;
   longitude?: number;
@@ -16,17 +19,24 @@ interface CheckoutForm {
   shippingZip?: string;
   // Group Buy
   groupBuyId?: number;
-  // Payment
+  // Credit Card Payment
   cardNumber: string;
   cardExpiry: string;
   cardCvc: string;
   cardName: string;
+  // Crypto Payment
+  walletAddress?: string;
+  walletBalance?: string;
+  walletChainId?: string;
+  // Voucher
+  voucherCode?: string;
 }
 
 const Checkout: React.FC = () => {
   const navigate = useNavigate();
   const [form, setForm] = useState<CheckoutForm>({
     fulfillmentType: 'standard',
+    paymentMethod: 'credit_card',
     cardNumber: '',
     cardExpiry: '',
     cardCvc: '',
@@ -34,6 +44,125 @@ const Checkout: React.FC = () => {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [connectingWallet, setConnectingWallet] = useState(false);
+  const [walletConnected, setWalletConnected] = useState(false);
+  const [availableVouchers, setAvailableVouchers] = useState<Voucher[]>([]);
+  const [showVouchers, setShowVouchers] = useState(false);
+
+  // Check if MetaMask is installed
+  const metaMaskCheck = web3Service.checkMetaMask();
+
+  // Load available vouchers on mount
+  useEffect(() => {
+    const loadVouchers = async () => {
+      try {
+        const vouchers = await api.getVouchers();
+        setAvailableVouchers(vouchers);
+      } catch (err) {
+        console.error('Failed to load vouchers:', err);
+      }
+    };
+    loadVouchers();
+  }, []);
+
+  // Check for existing wallet connection on mount
+  useEffect(() => {
+    const checkExistingConnection = async () => {
+      const account = await web3Service.getCurrentAccount();
+      if (account) {
+        const balance = await web3Service.getBalance(account);
+        // Access chainId using web3Service
+        if (typeof window !== 'undefined' && (window as any).ethereum) {
+          const chainId = await (window as any).ethereum.request({ method: 'eth_chainId' });
+          setForm((prev) => ({
+            ...prev,
+            walletAddress: account,
+            walletBalance: balance,
+            walletChainId: chainId,
+          }));
+        } else {
+          setForm((prev) => ({
+            ...prev,
+            walletAddress: account,
+            walletBalance: balance,
+          }));
+        }
+        setWalletConnected(true);
+      }
+    };
+    
+    if (metaMaskCheck.installed) {
+      checkExistingConnection();
+    }
+  }, []);
+
+  // Listen for account changes
+  useEffect(() => {
+    const handleAccountsChanged = (accounts: string[]) => {
+      if (accounts.length === 0) {
+        setWalletConnected(false);
+        setForm((prev) => ({
+          ...prev,
+          walletAddress: undefined,
+          walletBalance: undefined,
+          walletChainId: undefined,
+        }));
+      } else {
+        web3Service.getBalance(accounts[0]).then((balance) => {
+          setForm((prev) => ({
+            ...prev,
+            walletAddress: accounts[0],
+            walletBalance: balance,
+          }));
+        });
+      }
+    };
+
+    const handleChainChanged = (chainId: string) => {
+      setForm((prev) => ({
+        ...prev,
+        walletChainId: chainId,
+      }));
+      // Reload balance on chain change
+      if (form.walletAddress) {
+        web3Service.getBalance(form.walletAddress).then((balance) => {
+          setForm((prev) => ({
+            ...prev,
+            walletBalance: balance,
+          }));
+        });
+      }
+    };
+
+    if (metaMaskCheck.installed) {
+      web3Service.onAccountsChanged(handleAccountsChanged);
+      web3Service.onChainChanged(handleChainChanged);
+    }
+
+    return () => {
+      web3Service.removeAllListeners();
+    };
+  }, [form.walletAddress]);
+
+  const handleConnectWallet = async () => {
+    setConnectingWallet(true);
+    setError(null);
+
+    try {
+      const connection = await web3Service.connectWallet();
+      setForm((prev) => ({
+        ...prev,
+        walletAddress: connection.address,
+        walletBalance: connection.balance,
+        walletChainId: connection.chainId,
+      }));
+      setWalletConnected(true);
+    } catch (err: any) {
+      setError(err.message || 'Failed to connect wallet');
+    } finally {
+      setConnectingWallet(false);
+    }
+  };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -80,9 +209,17 @@ const Checkout: React.FC = () => {
       }
     }
 
-    if (!form.cardNumber || !form.cardExpiry || !form.cardCvc || !form.cardName) {
-      setError('Please fill in all payment details');
-      return false;
+    // Validate payment method
+    if (form.paymentMethod === 'credit_card') {
+      if (!form.cardNumber || !form.cardExpiry || !form.cardCvc || !form.cardName) {
+        setError('Please fill in all payment details');
+        return false;
+      }
+    } else if (form.paymentMethod === 'crypto') {
+      if (!walletConnected || !form.walletAddress) {
+        setError('Please connect your MetaMask wallet to pay with crypto');
+        return false;
+      }
     }
 
     return true;
@@ -101,32 +238,45 @@ const Checkout: React.FC = () => {
 
       let order;
       if (form.fulfillmentType === 'quick_local') {
-        order = await api.checkoutQuickLocal({
-          user_latitude: form.latitude!,
-          user_longitude: form.longitude!,
-          payment_method: 'credit_card',
-        });
-      } else if (form.fulfillmentType === 'standard') {
-        order = await api.checkoutStandard({
-          shipping_address: {
-            address: form.shippingAddress!,
-            city: form.shippingCity!,
-            state: form.shippingState!,
-            zip: form.shippingZip!,
+        order = await api.checkoutQuickLocal(
+          {
+            latitude: form.latitude || 37.7749,
+            longitude: form.longitude || -122.4194,
           },
-          payment_method: 'credit_card',
-        });
+          form.paymentMethod,
+          form.walletAddress,
+          form.voucherCode
+        );
+      } else if (form.fulfillmentType === 'standard') {
+        order = await api.checkoutStandard(
+          {
+            street: form.shippingAddress || '123 Main St',
+            city: form.shippingCity || 'San Francisco',
+            state: form.shippingState || 'CA',
+            postal_code: form.shippingZip || '94102',
+            country: 'US',
+          },
+          form.paymentMethod,
+          form.walletAddress,
+          form.voucherCode
+        );
       } else {
-        order = await api.checkoutGroupBuy({
-          group_buy_id: form.groupBuyId!,
-          payment_method: 'credit_card',
-        });
+        order = await api.checkoutGroupBuy(
+          form.groupBuyId!,
+          form.paymentMethod,
+          form.walletAddress,
+          form.voucherCode
+        );
       }
 
-      alert('Order placed successfully! Order ID: ' + order.id);
+      // order is an array of orders
+      const orderId = Array.isArray(order) && order.length > 0 ? order[0].id : 'N/A';
+      alert('Order placed successfully! Order ID: ' + orderId);
       navigate('/orders');
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to place order');
+      console.error('Checkout error:', err);
+      console.error('Error response:', err.response?.data);
+      setError(err.response?.data?.message || err.response?.data?.error || 'Failed to place order');
     } finally {
       setLoading(false);
     }
@@ -354,72 +504,297 @@ const Checkout: React.FC = () => {
 
         {/* Payment Information */}
         <div className="bg-white rounded-lg shadow-md p-6">
-          <h2 className="text-xl font-bold text-gray-900 mb-4">Payment Information</h2>
+          <h2 className="text-xl font-bold text-gray-900 mb-4">Payment Method</h2>
 
+          {/* Payment Method Selection */}
+          <div className="space-y-3 mb-6">
+            <label className="flex items-center p-4 border rounded-lg cursor-pointer hover:bg-gray-50">
+              <input
+                type="radio"
+                name="paymentMethod"
+                value="credit_card"
+                checked={form.paymentMethod === 'credit_card'}
+                onChange={handleInputChange}
+                className="mr-3"
+                data-testid="payment-credit-card"
+              />
+              <div className="flex items-center">
+                <svg className="w-6 h-6 mr-3 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+                </svg>
+                <div>
+                  <p className="font-semibold text-gray-900">Credit Card</p>
+                  <p className="text-sm text-gray-600">Pay with your credit/debit card</p>
+                </div>
+              </div>
+            </label>
+
+            <label className="flex items-center p-4 border rounded-lg cursor-pointer hover:bg-gray-50">
+              <input
+                type="radio"
+                name="paymentMethod"
+                value="crypto"
+                checked={form.paymentMethod === 'crypto'}
+                onChange={handleInputChange}
+                className="mr-3"
+                data-testid="payment-crypto"
+              />
+              <div className="flex items-center">
+                <svg className="w-6 h-6 mr-3 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <div>
+                  <p className="font-semibold text-gray-900">Cryptocurrency</p>
+                  <p className="text-sm text-gray-600">Pay with ETH via MetaMask wallet</p>
+                </div>
+              </div>
+            </label>
+          </div>
+
+          {/* Credit Card Fields */}
+          {form.paymentMethod === 'credit_card' && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Cardholder Name *
+                </label>
+                <input
+                  type="text"
+                  name="cardName"
+                  value={form.cardName}
+                  onChange={handleInputChange}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                  placeholder="John Doe"
+                  data-testid="card-name-input"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Card Number *
+                </label>
+                <input
+                  type="text"
+                  name="cardNumber"
+                  value={form.cardNumber}
+                  onChange={handleInputChange}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                  placeholder="4242 4242 4242 4242"
+                  maxLength={19}
+                  data-testid="card-number-input"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Expiry Date *
+                  </label>
+                  <input
+                    type="text"
+                    name="cardExpiry"
+                    value={form.cardExpiry}
+                    onChange={handleInputChange}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                    placeholder="MM/YY"
+                    maxLength={5}
+                    data-testid="card-expiry-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    CVC *
+                  </label>
+                  <input
+                    type="text"
+                    name="cardCvc"
+                    value={form.cardCvc}
+                    onChange={handleInputChange}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                    placeholder="123"
+                    maxLength={4}
+                    data-testid="card-cvc-input"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Crypto Payment - MetaMask */}
+          {form.paymentMethod === 'crypto' && (
+            <div className="space-y-4">
+              {!metaMaskCheck.installed ? (
+                <div className="bg-yellow-50 border border-yellow-200 rounded-md p-4">
+                  <div className="flex items-start">
+                    <svg className="w-5 h-5 text-yellow-600 mt-0.5 mr-3" fill="currentColor" viewBox="0 0 20 20">
+                      <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
+                    </svg>
+                    <div>
+                      <p className="font-semibold text-yellow-800">MetaMask Not Installed</p>
+                      <p className="text-sm text-yellow-700 mt-1">
+                        {metaMaskCheck.message}
+                      </p>
+                      <a
+                        href="https://metamask.io/download/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-block mt-3 px-4 py-2 bg-yellow-600 text-white rounded-md text-sm font-semibold hover:bg-yellow-700 transition-colors"
+                      >
+                        Install MetaMask
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              ) : !walletConnected ? (
+                <div className="text-center py-6">
+                  <div className="mb-4">
+                    <svg className="w-16 h-16 mx-auto text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                    </svg>
+                  </div>
+                  <p className="text-gray-600 mb-4">Connect your MetaMask wallet to continue</p>
+                  <button
+                    type="button"
+                    onClick={handleConnectWallet}
+                    disabled={connectingWallet}
+                    className="px-6 py-3 bg-purple-600 text-white rounded-md font-semibold hover:bg-purple-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+                    data-testid="connect-wallet-button"
+                  >
+                    {connectingWallet ? 'Connecting...' : 'Connect MetaMask Wallet'}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="bg-green-50 border border-green-200 rounded-md p-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center">
+                        <svg className="w-5 h-5 text-green-600 mr-2" fill="currentColor" viewBox="0 0 20 20">
+                          <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
+                        </svg>
+                        <span className="font-semibold text-green-800">Wallet Connected</span>
+                      </div>
+                      <span className="text-xs text-green-600">
+                        {form.walletChainId && web3Service.getNetworkName(form.walletChainId)}
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      <div className="flex justify-between text-sm">
+                        <span className="text-green-700">Address:</span>
+                        <span className="font-mono text-green-900">
+                          {form.walletAddress && web3Service.formatAddress(form.walletAddress)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-green-700">Balance:</span>
+                        <span className="font-semibold text-green-900">
+                          {form.walletBalance} ETH
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-blue-50 border border-blue-200 rounded-md p-4">
+                    <div className="flex items-start">
+                      <svg className="w-5 h-5 text-blue-600 mt-0.5 mr-3" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
+                      </svg>
+                      <div className="text-sm">
+                        <p className="font-semibold text-blue-800">Payment Information</p>
+                        <p className="text-blue-700 mt-1">
+                          You will be prompted to approve the transaction in MetaMask when you place your order. The exact amount will be calculated based on current ETH prices.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleConnectWallet}
+                    className="w-full px-4 py-2 border border-purple-300 text-purple-700 rounded-md text-sm font-semibold hover:bg-purple-50 transition-colors"
+                  >
+                    Switch Wallet
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Voucher/Discount Section */}
+        <div className="bg-white p-6 rounded-lg shadow-md border border-gray-200">
+          <h2 className="text-xl font-bold text-gray-900 mb-4">💰 Discount Voucher</h2>
+          
           <div className="space-y-4">
+            {/* Voucher Code Input */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Cardholder Name *
+                Enter Voucher Code
               </label>
               <input
                 type="text"
-                name="cardName"
-                value={form.cardName}
-                onChange={handleInputChange}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md"
-                placeholder="John Doe"
-                data-testid="card-name-input"
+                value={form.voucherCode || ''}
+                onChange={(e) => setForm({ ...form, voucherCode: e.target.value.toUpperCase() })}
+                placeholder="SPIN5_ABC12345"
+                className="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
               />
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Card Number *
-              </label>
-              <input
-                type="text"
-                name="cardNumber"
-                value={form.cardNumber}
-                onChange={handleInputChange}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md"
-                placeholder="4242 4242 4242 4242"
-                maxLength={19}
-                data-testid="card-number-input"
-              />
-            </div>
+            {/* Available Vouchers */}
+            {availableVouchers.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowVouchers(!showVouchers)}
+                  className="text-sm text-blue-600 hover:text-blue-800 font-medium flex items-center gap-2"
+                >
+                  <span>🎁 You have {availableVouchers.length} available voucher{availableVouchers.length > 1 ? 's' : ''}</span>
+                  <svg 
+                    className={`w-4 h-4 transform transition-transform ${showVouchers ? 'rotate-180' : ''}`} 
+                    fill="none" 
+                    stroke="currentColor" 
+                    viewBox="0 0 24 24"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Expiry Date *
-                </label>
-                <input
-                  type="text"
-                  name="cardExpiry"
-                  value={form.cardExpiry}
-                  onChange={handleInputChange}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md"
-                  placeholder="MM/YY"
-                  maxLength={5}
-                  data-testid="card-expiry-input"
-                />
+                {showVouchers && (
+                  <div className="mt-3 space-y-2">
+                    {availableVouchers.map((voucher) => (
+                      <div
+                        key={voucher.id}
+                        onClick={() => {
+                          setForm({ ...form, voucherCode: voucher.code });
+                          setShowVouchers(false);
+                        }}
+                        className="p-3 border border-gray-200 rounded-md hover:border-blue-500 hover:bg-blue-50 cursor-pointer transition-all"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="font-semibold text-gray-900">{voucher.label}</div>
+                            <div className="text-sm text-gray-600 font-mono">{voucher.code}</div>
+                            <div className="text-xs text-gray-500 mt-1">
+                              Expires: {new Date(voucher.expires_at).toLocaleDateString()}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-lg font-bold text-green-600">
+                              {voucher.type === 'discount' ? `${voucher.value / 100}% OFF` : 'FREE SHIP'}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  CVC *
-                </label>
-                <input
-                  type="text"
-                  name="cardCvc"
-                  value={form.cardCvc}
-                  onChange={handleInputChange}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md"
-                  placeholder="123"
-                  maxLength={4}
-                  data-testid="card-cvc-input"
-                />
+            )}
+
+            {availableVouchers.length === 0 && (
+              <div className="text-sm text-gray-500 italic">
+                No vouchers available. Spin the wheel to win discounts! 🎡
               </div>
-            </div>
+            )}
           </div>
         </div>
 

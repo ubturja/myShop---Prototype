@@ -162,6 +162,50 @@ class GamificationController extends Controller
     }
 
     /**
+     * Get user's available (unused) vouchers.
+     * 
+     * @param Request $request
+     * @return JsonResponse
+     */
+    public function vouchers(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        // Get unused discount and free shipping vouchers
+        $vouchers = GamificationEvent::where('user_id', $user->id)
+            ->where('used', false)
+            ->whereIn('reward->type', ['discount', 'free_shipping'])
+            ->orderBy('created_at', 'desc')
+            ->get()
+            ->map(function ($event) {
+                $reward = $event->reward;
+                
+                // Check if expired
+                $isExpired = false;
+                if (isset($reward['expires_at'])) {
+                    $isExpired = Carbon::parse($reward['expires_at'])->isPast();
+                }
+
+                return [
+                    'id' => $event->id,
+                    'code' => $reward['code'] ?? null,
+                    'type' => $reward['type'],
+                    'label' => $reward['label'],
+                    'value' => $reward['value'],
+                    'expires_at' => $reward['expires_at'] ?? null,
+                    'is_expired' => $isExpired,
+                    'created_at' => $event->created_at->toIso8601String(),
+                ];
+            })
+            ->filter(fn($voucher) => !$voucher['is_expired']); // Filter out expired vouchers
+
+        return response()->json([
+            'vouchers' => $vouchers->values(), // Re-index array after filter
+            'count' => $vouchers->count(),
+        ], 200);
+    }
+
+    /**
      * Get available prizes for displaying the wheel.
      * 
      * @return JsonResponse

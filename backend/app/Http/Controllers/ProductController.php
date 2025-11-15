@@ -148,7 +148,7 @@ class ProductController extends Controller
             'description' => 'required|string',
             'price_cents' => 'required|integer|min:0',
             'currency' => 'sometimes|string|size:3',
-            'sku' => 'required|string|unique:products,sku',
+            'sku' => 'sometimes|string|unique:products,sku',
             'image_url' => 'sometimes|url',
             'category' => 'required|string',
             'tags' => 'sometimes|array',
@@ -170,18 +170,25 @@ class ProductController extends Controller
             ], 403);
         }
 
+        // Auto-generate SKU if not provided
+        $sku = $request->sku;
+        if (empty($sku)) {
+            // Generate unique SKU: SELLER_ID-TIMESTAMP-RANDOM
+            $sku = strtoupper($user->seller->id . '-' . time() . '-' . substr(md5(uniqid()), 0, 6));
+        }
+
         $product = Product::create([
             'seller_id' => $user->seller->id,
             'title' => $request->title,
             'description' => $request->description,
             'price_cents' => $request->price_cents,
             'currency' => $request->currency ?? 'USD',
-            'sku' => $request->sku,
+            'sku' => $sku,
             'image_url' => $request->image_url,
             'category' => $request->category,
             'tags' => $request->tags ?? [],
             'is_quick_item' => $request->is_quick_item ?? false,
-            'status' => $request->status ?? 'DRAFT',
+            'status' => $request->status ?? 'ACTIVE',
         ]);
 
         // TODO: Dispatch job to generate AI embeddings

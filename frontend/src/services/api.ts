@@ -1,5 +1,6 @@
 import axios, { AxiosInstance, AxiosError } from 'axios';
 
+// @ts-ignore - Vite env
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
 
 // Types
@@ -9,11 +10,24 @@ export interface User {
   email: string;
   role: 'ADMIN' | 'CUSTOMER' | 'SELLER';
   wallet_address?: string;
-  seller?: {
-    id: number;
-    business_name: string;
-    verified: boolean;
+  seller?: Seller;
+}
+
+export interface Seller {
+  id: number;
+  user_id: number;
+  store_name: string;
+  verified: boolean;
+  rating: number;
+  description?: string;
+  logo_url?: string;
+  business_info?: {
+    email?: string;
+    phone?: string;
+    address?: string;
   };
+  created_at: string;
+  updated_at: string;
 }
 
 export interface Product {
@@ -107,6 +121,17 @@ export interface GamificationEvent {
   used_at?: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface Voucher {
+  id: number;
+  code: string;
+  type: 'discount' | 'free_shipping';
+  label: string;
+  value: number;
+  expires_at: string;
+  is_expired: boolean;
+  created_at: string;
 }
 
 export interface SpinResult {
@@ -244,8 +269,8 @@ class ApiClient {
   }
 
   async getProduct(id: number): Promise<Product> {
-    const response = await this.client.get<Product>(`/products/${id}`);
-    return response.data;
+    const response = await this.client.get<{ product: Product }>(`/products/${id}`);
+    return response.data.product;
   }
 
   // Cart endpoints
@@ -280,42 +305,63 @@ class ApiClient {
 
   // Checkout endpoints
   async getOrders(): Promise<Order[]> {
-    const response = await this.client.get<{ orders: Order[] }>('/orders');
-    return response.data.orders;
+    const response = await this.client.get<{ data: Order[] }>('/orders');
+    return response.data.data;
   }
 
-  async checkoutQuickLocal(coordinates: {
-    latitude: number;
-    longitude: number;
-  }): Promise<Order[]> {
-    const response = await this.client.post<{ orders: Order[] }>('/checkout/quick-local', {
+  async checkoutQuickLocal(
+    coordinates: {
+      latitude: number;
+      longitude: number;
+    },
+    paymentMethod: 'credit_card' | 'crypto' = 'credit_card',
+    walletAddress?: string,
+    voucherCode?: string
+  ): Promise<Order[]> {
+    const response = await this.client.post<{ orders: Order[] }>('/checkout', {
       fulfillment_type: 'quick_local',
       coordinates,
-      payment_method: 'credit_card',
+      payment_method: paymentMethod,
+      ...(walletAddress && { wallet_address: walletAddress }),
+      ...(voucherCode && { voucher_code: voucherCode }),
     });
     return response.data.orders;
   }
 
-  async checkoutStandard(shippingAddress: {
-    street: string;
-    city: string;
-    state: string;
-    postal_code: string;
-    country: string;
-  }): Promise<Order[]> {
-    const response = await this.client.post<{ orders: Order[] }>('/checkout/standard', {
+  async checkoutStandard(
+    shippingAddress: {
+      street: string;
+      city: string;
+      state: string;
+      postal_code: string;
+      country: string;
+    },
+    paymentMethod: 'credit_card' | 'crypto' = 'credit_card',
+    walletAddress?: string,
+    voucherCode?: string
+  ): Promise<Order[]> {
+    const response = await this.client.post<{ orders: Order[] }>('/checkout', {
       fulfillment_type: 'standard',
       shipping_address: shippingAddress,
-      payment_method: 'credit_card',
+      payment_method: paymentMethod,
+      ...(walletAddress && { wallet_address: walletAddress }),
+      ...(voucherCode && { voucher_code: voucherCode }),
     });
     return response.data.orders;
   }
 
-  async checkoutGroupBuy(groupBuyId: number): Promise<Order[]> {
-    const response = await this.client.post<{ orders: Order[] }>('/checkout/group-buy', {
+  async checkoutGroupBuy(
+    groupBuyId: number,
+    paymentMethod: 'credit_card' | 'crypto' = 'credit_card',
+    walletAddress?: string,
+    voucherCode?: string
+  ): Promise<Order[]> {
+    const response = await this.client.post<{ orders: Order[] }>('/checkout', {
       fulfillment_type: 'group_buy',
       group_buy_id: groupBuyId,
-      payment_method: 'credit_card',
+      payment_method: paymentMethod,
+      ...(walletAddress && { wallet_address: walletAddress }),
+      ...(voucherCode && { voucher_code: voucherCode }),
     });
     return response.data.orders;
   }
@@ -431,6 +477,142 @@ class ApiClient {
   async getPrizes(): Promise<Prize[]> {
     const response = await this.client.get<{ prizes: Prize[] }>('/gamification/prizes');
     return response.data.prizes;
+  }
+
+  async getVouchers(): Promise<Voucher[]> {
+    const response = await this.client.get<{ vouchers: Voucher[]; count: number }>('/gamification/vouchers');
+    return response.data.vouchers;
+  }
+
+  // Seller endpoints
+  async becomeSeller(data: {
+    store_name: string;
+    description?: string;
+    business_email?: string;
+    business_phone?: string;
+    business_address?: string;
+  }): Promise<{ user: User; seller: Seller }> {
+    const response = await this.client.post<{ user: User; seller: Seller }>(
+      '/seller/become',
+      data
+    );
+    return response.data;
+  }
+
+  async getSellerProfile(): Promise<{ seller: Seller }> {
+    const response = await this.client.get<{ seller: Seller }>('/seller/profile');
+    return response.data;
+  }
+
+  async updateSellerProfile(data: {
+    store_name?: string;
+    description?: string;
+    logo_url?: string;
+    business_email?: string;
+    business_phone?: string;
+    business_address?: string;
+  }): Promise<{ seller: Seller }> {
+    const response = await this.client.put<{ seller: Seller }>('/seller/profile', data);
+    return response.data;
+  }
+
+  async getSellerStats(): Promise<{
+    stats: {
+      total_products: number;
+      active_products: number;
+      total_orders: number;
+      pending_orders: number;
+      completed_orders: number;
+      total_revenue_cents: number;
+      total_revenue: number;
+      seller_rating: number;
+      verified: boolean;
+    };
+    recent_products: Product[];
+    recent_orders: Order[];
+  }> {
+    const response = await this.client.get('/seller/stats');
+    return response.data;
+  }
+
+  async getSellerProducts(params?: {
+    status?: string;
+    search?: string;
+    sort_by?: string;
+    sort_order?: 'asc' | 'desc';
+    per_page?: number;
+    page?: number;
+  }): Promise<PaginatedResponse<Product>> {
+    const response = await this.client.get<PaginatedResponse<Product>>(
+      '/seller/products',
+      { params }
+    );
+    return response.data;
+  }
+
+  async createProduct(data: {
+    title: string;
+    description: string;
+    price_cents: number;
+    category: string;
+    sku?: string;
+    image_url?: string;
+    tags?: string[];
+    is_quick_item?: boolean;
+    stock_quantity?: number;
+  }): Promise<Product> {
+    const response = await this.client.post<Product>('/seller/products', data);
+    return response.data;
+  }
+
+  async updateProduct(
+    id: number,
+    data: {
+      title?: string;
+      description?: string;
+      price_cents?: number;
+      category?: string;
+      sku?: string;
+      image_url?: string;
+      tags?: string[];
+      is_quick_item?: boolean;
+      stock_quantity?: number;
+      status?: string;
+    }
+  ): Promise<Product> {
+    const response = await this.client.put<Product>(`/seller/products/${id}`, data);
+    return response.data;
+  }
+
+  async deleteProduct(id: number): Promise<void> {
+    await this.client.delete(`/seller/products/${id}`);
+  }
+
+  async getSellerOrders(params?: {
+    status?: string;
+    from_date?: string;
+    to_date?: string;
+    sort_by?: string;
+    sort_order?: 'asc' | 'desc';
+    per_page?: number;
+    page?: number;
+  }): Promise<PaginatedResponse<Order>> {
+    const response = await this.client.get<PaginatedResponse<Order>>(
+      '/seller/orders',
+      { params }
+    );
+    return response.data;
+  }
+
+  async updateOrderStatus(
+    orderId: number,
+    status: 'PENDING' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED'
+  ): Promise<{ order: Order }> {
+    const response = await this.client.put<{ order: Order }>(
+      `/seller/orders/${orderId}/status`,
+      { status }
+    );
+    return response.data;
   }
 }
 

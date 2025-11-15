@@ -104,6 +104,34 @@ export default function Profile() {
               </div>
             </div>
           )}
+
+          {/* Become a Seller CTA (only for CUSTOMER role) */}
+          {user.role === 'CUSTOMER' && !user.seller && (
+            <div className="mt-6 bg-gradient-to-r from-blue-500/20 to-purple-500/20 border-2 border-blue-400 rounded-lg p-6">
+              <div className="flex items-start justify-between">
+                <div>
+                  <h3 className="text-xl font-orbitron font-bold text-blue-300 mb-2">
+                    🚀 Start Selling on myShop
+                  </h3>
+                  <p className="text-gray-300 mb-4">
+                    Turn your passion into profit! Join thousands of successful sellers and reach millions of customers.
+                  </p>
+                  <ul className="text-sm text-gray-400 space-y-1 mb-4">
+                    <li>• List unlimited products</li>
+                    <li>• Get paid quickly and securely</li>
+                    <li>• Access powerful seller tools</li>
+                    <li>• No upfront fees</li>
+                  </ul>
+                </div>
+              </div>
+              <button
+                onClick={() => navigate('/become-seller')}
+                className="px-6 py-3 bg-blue-600 text-white rounded-md font-semibold hover:bg-blue-700 transition-colors shadow-lg"
+              >
+                Become a Seller →
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

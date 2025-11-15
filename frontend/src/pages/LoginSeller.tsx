@@ -16,7 +16,12 @@ export default function LoginSeller() {
 
     try {
       await authService.login({ email, password, role: 'SELLER' });
-      window.location.href = '/seller/dashboard';
+      
+      // Navigate to seller dashboard
+      navigate('/seller/dashboard');
+      
+      // Trigger storage event
+      window.dispatchEvent(new Event('storage'));
     } catch (err: any) {
       const message = err.response?.data?.message || err.message || 'Login failed';
       setError(message);

@@ -17,12 +17,14 @@ export default function LoginCustomer() {
     try {
       const response = await authService.login({ email, password, role: 'CUSTOMER' });
       console.log('Login successful, response:', response);
+      console.log('Token after login:', localStorage.getItem('auth_token'));
+      console.log('User after login:', localStorage.getItem('auth_user'));
       
-      // Wait a bit to ensure localStorage is written
-      await new Promise(resolve => setTimeout(resolve, 100));
+      // Navigate to home - App component will pick up the auth state
+      navigate('/');
       
-      // Force page reload to ensure auth state updates
-      window.location.href = '/';
+      // Trigger a storage event to notify other components
+      window.dispatchEvent(new Event('storage'));
     } catch (err: any) {
       const message = err.response?.data?.message || err.message || 'Login failed';
       setError(message);
@@ -34,8 +36,13 @@ export default function LoginCustomer() {
     <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full space-y-8">
         <div>
+          <div className="flex justify-center">
+            <h1 className="text-5xl font-bold bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">
+              myShop
+            </h1>
+          </div>
           <h2 className="mt-6 text-center text-3xl font-extrabold text-gray-900">
-            Customer Login
+            Welcome back
           </h2>
           <p className="mt-2 text-center text-sm text-gray-600">
             Sign in to shop and track your orders
@@ -99,17 +106,17 @@ export default function LoginCustomer() {
                 Register here
               </Link>
             </p>
-            <div className="border-t pt-4">
-              <p className="text-sm text-gray-600">Are you a:</p>
-              <div className="mt-2 space-x-4">
-                <Link to="/login/seller" className="text-sm text-indigo-600 hover:text-indigo-500">
-                  Seller Login
+            <div className="border-t pt-4 mt-4">
+              <p className="text-xs text-gray-500">
+                Business user?{' '}
+                <Link to="/login/seller" className="text-indigo-600 hover:text-indigo-500">
+                  Seller Portal
                 </Link>
-                <span className="text-gray-300">|</span>
-                <Link to="/login/admin" className="text-sm text-indigo-600 hover:text-indigo-500">
-                  Admin Login
+                {' '}<span className="text-gray-300">|</span>{' '}
+                <Link to="/login/admin" className="text-indigo-600 hover:text-indigo-500">
+                  Admin Portal
                 </Link>
-              </div>
+              </p>
             </div>
           </div>
         </form>

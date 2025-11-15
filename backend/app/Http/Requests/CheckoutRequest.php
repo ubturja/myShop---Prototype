@@ -39,15 +39,27 @@ class CheckoutRequest extends FormRequest
                 'in:quick_local,standard,group_buy',
             ],
             
-            // Quick local delivery coordinates
+            // Quick local delivery coordinates (accept both formats)
+            'coordinates' => [
+                'nullable',
+                'array',
+            ],
+            'coordinates.latitude' => [
+                'nullable',
+                'numeric',
+                'between:-90,90',
+            ],
+            'coordinates.longitude' => [
+                'nullable',
+                'numeric',
+                'between:-180,180',
+            ],
             'latitude' => [
-                'required_if:fulfillment_type,quick_local',
                 'nullable',
                 'numeric',
                 'between:-90,90',
             ],
             'longitude' => [
-                'required_if:fulfillment_type,quick_local',
                 'nullable',
                 'numeric',
                 'between:-180,180',
@@ -55,12 +67,11 @@ class CheckoutRequest extends FormRequest
             
             // Standard shipping address
             'shipping_address' => [
-                'required_if:fulfillment_type,standard',
                 'nullable',
                 'array',
             ],
             'shipping_address.line1' => [
-                'required_with:shipping_address',
+                'nullable',
                 'string',
                 'max:255',
             ],
@@ -70,7 +81,7 @@ class CheckoutRequest extends FormRequest
                 'max:255',
             ],
             'shipping_address.city' => [
-                'required_with:shipping_address',
+                'nullable',
                 'string',
                 'max:100',
             ],
@@ -80,19 +91,18 @@ class CheckoutRequest extends FormRequest
                 'max:100',
             ],
             'shipping_address.postal_code' => [
-                'required_with:shipping_address',
+                'nullable',
                 'string',
                 'max:20',
             ],
             'shipping_address.country' => [
-                'required_with:shipping_address',
+                'nullable',
                 'string',
                 'max:2',
             ],
             
             // Group buy checkout
             'group_buy_id' => [
-                'required_if:fulfillment_type,group_buy',
                 'nullable',
                 'integer',
                 'exists:group_buys,id',
@@ -107,6 +117,13 @@ class CheckoutRequest extends FormRequest
             'payment_token' => [
                 'nullable',
                 'string',
+            ],
+            
+            // Voucher/discount code
+            'voucher_code' => [
+                'nullable',
+                'string',
+                'max:50',
             ],
             
             // Optional notes

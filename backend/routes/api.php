@@ -13,6 +13,7 @@ use App\Http\Controllers\Web3Controller;
 use App\Http\Controllers\ProvenanceController;
 use App\Http\Controllers\GamificationController;
 use App\Http\Controllers\StripeWebhookController;
+use App\Http\Controllers\SellerController;
 
 /*
 |--------------------------------------------------------------------------
@@ -62,11 +63,30 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/products/{id}', [ProductController::class, 'show']);
     Route::get('/categories', [ProductController::class, 'categories']);
     
-    // Seller product management
-    Route::prefix('seller')->middleware('can:isSeller')->group(function () {
-        Route::post('/products', [ProductController::class, 'store']);
-        Route::put('/products/{id}', [ProductController::class, 'update']);
-        Route::delete('/products/{id}', [ProductController::class, 'destroy']);
+    // Seller registration and management (any authenticated user can become a seller)
+    Route::prefix('seller')->group(function () {
+        // Become a seller (convert user account)
+        Route::post('/become', [SellerController::class, 'becomeSeller']);
+        
+        // Seller-only routes (requires SELLER role)
+        Route::middleware('can:isSeller')->group(function () {
+            // Profile management
+            Route::get('/profile', [SellerController::class, 'getProfile']);
+            Route::put('/profile', [SellerController::class, 'updateProfile']);
+            
+            // Dashboard stats
+            Route::get('/stats', [SellerController::class, 'getStats']);
+            
+            // Seller's products
+            Route::get('/products', [SellerController::class, 'getProducts']);
+            Route::post('/products', [ProductController::class, 'store']);
+            Route::put('/products/{id}', [ProductController::class, 'update']);
+            Route::delete('/products/{id}', [ProductController::class, 'destroy']);
+            
+            // Seller's orders
+            Route::get('/orders', [SellerController::class, 'getOrders']);
+            Route::put('/orders/{id}/status', [SellerController::class, 'updateOrderStatus']);
+        });
     });
     
     // Group buying (authenticated actions)
@@ -114,6 +134,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Gamification
     Route::post('/gamification/spin', [GamificationController::class, 'spin']);
     Route::get('/gamification/rewards', [GamificationController::class, 'rewards']);
+    Route::get('/gamification/vouchers', [GamificationController::class, 'vouchers']);
 });
 
 // Public endpoints (no auth required)

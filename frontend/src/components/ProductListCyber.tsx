@@ -22,7 +22,9 @@ const ProductList: React.FC<ProductListProps> = ({ category, isQuickItem }) => {
   const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
   const [selectedCategory, setSelectedCategory] = useState(searchParams.get('category') || 'all');
   const [sortBy, setSortBy] = useState<SortOption>((searchParams.get('sort') as SortOption) || 'newest');
+  // @ts-ignore - unused but keeping for future view mode toggle
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  // @ts-ignore - unused but keeping for future filter toggle
   const [showFilters, setShowFilters] = useState(false);
 
   const categories = ['all', 'Cyber Tech', 'Neon Fashion', 'Street Gear', 'Holo Accessories', 'Gaming', 'Audio', 'Smart Home', 'Wearables'];
