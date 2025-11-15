@@ -104,8 +104,8 @@ class AuthController extends Controller
             ]);
         }
 
-        // Role enforcement: if role specified, must match user's actual role
-        if ($request->has('role') && $user->role !== $request->role) {
+        // Role enforcement: if role specified AND not empty, must match user's actual role
+        if ($request->filled('role') && $user->role !== $request->role) {
             return response()->json([
                 'error' => 'Role mismatch',
                 'message' => 'Your account does not have access to this login portal. Please use the correct login page for your account type.',

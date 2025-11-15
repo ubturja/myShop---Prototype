@@ -121,10 +121,19 @@ function Navigation() {
       loadCartCount();
     };
     
+    // Listen for custom auth event
+    const handleAuthChange = () => {
+      console.log('Auth change event detected');
+      checkAuthStatus();
+      loadCartCount();
+    };
+    
     window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('authStateChanged', handleAuthChange);
     
     return () => {
       window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('authStateChanged', handleAuthChange);
     };
   }, [location]);
 

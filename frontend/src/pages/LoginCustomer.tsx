@@ -20,11 +20,8 @@ export default function LoginCustomer() {
       console.log('Token after login:', localStorage.getItem('auth_token'));
       console.log('User after login:', localStorage.getItem('auth_user'));
       
-      // Navigate to home - App component will pick up the auth state
+      // Navigate to home - authStateChanged event will update the UI
       navigate('/');
-      
-      // Trigger a storage event to notify other components
-      window.dispatchEvent(new Event('storage'));
     } catch (err: any) {
       const message = err.response?.data?.message || err.message || 'Login failed';
       setError(message);

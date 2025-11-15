@@ -80,6 +80,8 @@ class AuthService {
   setToken(token: string): void {
     localStorage.setItem(AuthService.TOKEN_KEY, token);
     api.setAuthToken(token);
+    // Dispatch custom event
+    window.dispatchEvent(new Event('authStateChanged'));
   }
 
   /**
@@ -98,6 +100,8 @@ class AuthService {
     console.log('Stringified user:', jsonString);
     localStorage.setItem(AuthService.USER_KEY, jsonString);
     console.log('Saved to localStorage. Verify:', localStorage.getItem(AuthService.USER_KEY));
+    // Dispatch custom event
+    window.dispatchEvent(new Event('authStateChanged'));
   }
 
   /**
@@ -130,6 +134,8 @@ class AuthService {
     localStorage.removeItem(AuthService.TOKEN_KEY);
     localStorage.removeItem(AuthService.USER_KEY);
     api.clearAuth();
+    // Dispatch custom event
+    window.dispatchEvent(new Event('authStateChanged'));
   }
 
   /**
